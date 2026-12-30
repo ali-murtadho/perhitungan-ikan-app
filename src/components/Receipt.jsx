@@ -1,9 +1,9 @@
 import { formatDateTime, formatKg, formatRupiah } from '../lib/format.js';
 
 /** Struk / nota transaksi. Data dari API (sudah dihitung ulang oleh server). */
-export function Receipt({ trx }) {
+export function Receipt({ trx, ref }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm print:border-0 print:p-0">
+    <div ref={ref} className="rounded-xl border border-slate-200 bg-white p-4 text-sm print:border-0 print:p-0">
       <div className="border-b border-dashed border-slate-300 pb-3 text-center">
         <h3 className="text-base font-black tracking-wide">NOTA PENERIMAAN IKAN</h3>
         <p className="text-xs text-slate-500">{formatDateTime(trx.transaction_date)}</p>

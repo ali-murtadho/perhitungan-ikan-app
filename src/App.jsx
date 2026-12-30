@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Eraser, Fish, History, Loader2, Printer, Save, Send, Trash2, Truck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Eraser, Fish, History, ImageDown, Loader2, Printer, Save, Send, Trash2, Truck } from 'lucide-react';
 import { calculateSummary, LIMITS, parseDecimal } from '../shared/calc.js';
 import { api } from './lib/api.js';
 import { formatKg, formatRupiah } from './lib/format.js';
 import { useLocalStorage } from './lib/useLocalStorage.js';
 import { buildReceiptMessage, buildWhatsAppUrl } from './lib/whatsapp.js';
+import { saveReceiptImage } from './lib/receiptImage.js';
 import { SupplierPicker } from './components/SupplierPicker.jsx';
 import { WeighingPanel } from './components/WeighingPanel.jsx';
 import { SummaryCard } from './components/SummaryCard.jsx';
 import { HistorySheet } from './components/HistorySheet.jsx';
 import { Receipt } from './components/Receipt.jsx';
 import { Sheet } from './components/Sheet.jsx';
+import { useDialog } from './components/DialogProvider.jsx';
 
 // Draf disimpan di localStorage agar data timbangan tidak hilang
 // jika halaman ter-refresh atau HP terkunci di tengah penimbangan.
@@ -20,6 +22,7 @@ const EMPTY_DRAFT = { supplierId: '', bucketWeight: '', pricePerKg: '', weights:
 const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || '';
 
 export default function App() {
+  const dialog = useDialog();
   const [draft, setDraft] = useLocalStorage('kalkulator-ikan:draft', EMPTY_DRAFT);
   const update = (patch) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -29,12 +32,13 @@ export default function App() {
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [toast, setToast] = useState('');
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
   // receipt = { trx, fromHistory }
   const [receipt, setReceipt] = useState(null);
+  const receiptRef = useRef(null);
+  const [savingImage, setSavingImage] = useState(false);
 
   const loadSuppliers = useCallback(() => {
     setSuppliersLoading(true);
@@ -47,12 +51,6 @@ export default function App() {
   }, []);
 
   useEffect(loadSuppliers, [loadSuppliers]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(''), 3000);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   const bucketWeight = parseDecimal(draft.bucketWeight);
   const pricePerKg = parseDecimal(draft.pricePerKg);
@@ -89,7 +87,7 @@ export default function App() {
       update({ supplierId: '', weights: [] });
       setReceipt({ trx, fromHistory: false });
       setHistoryKey((k) => k + 1);
-      setToast('Transaksi berhasil disimpan!');
+      dialog.success({ title: 'Transaksi Tersimpan', message: `Nota ${trx.supplier_name} sebesar ${formatRupiah(trx.total_amount)} berhasil disimpan.` });
     } catch (err) {
       setSaveError(err.message);
     } finally {
@@ -97,8 +95,18 @@ export default function App() {
     }
   }
 
-  function handleReset() {
-    if (draft.weights.length > 0 && !confirm('Batalkan perhitungan saat ini? Semua data timbangan akan dihapus.')) return;
+  async function handleReset() {
+    if (
+      draft.weights.length > 0 &&
+      !(await dialog.confirm({
+        title: 'Batalkan Perhitungan?',
+        message: `Semua data timbangan (${draft.weights.length} ember) akan dihapus.`,
+        confirmText: 'Ya, Batalkan',
+        cancelText: 'Kembali',
+        danger: true,
+      }))
+    )
+      return;
     update({ supplierId: '', weights: [] });
     setSaveError('');
   }
@@ -107,32 +115,47 @@ export default function App() {
     try {
       setReceipt({ trx: await api.getTransaction(id), fromHistory: true });
     } catch (err) {
-      setToast(err.message);
+      dialog.error({ title: 'Gagal Membuka Transaksi', message: err.message });
     }
   }
 
+  /** Mengembalikan true jika transaksi benar-benar terhapus. */
   async function deleteTransaction(trx) {
-    if (!confirm(`Hapus transaksi ${trx.supplier_name} (${formatRupiah(trx.total_amount)})? Data tidak bisa dikembalikan.`)) return;
+    const ok = await dialog.confirm({
+      title: 'Hapus Transaksi?',
+      message: `Transaksi ${trx.supplier_name} sebesar ${formatRupiah(trx.total_amount)} akan dihapus permanen dan tidak bisa dikembalikan.`,
+      confirmText: 'Ya, Hapus',
+      danger: true,
+    });
+    if (!ok) return false;
     try {
       await api.deleteTransaction(trx.id);
-      setReceipt(null);
+      setReceipt((r) => (r?.trx.id === trx.id ? null : r));
       setHistoryKey((k) => k + 1);
-      setToast('Transaksi dihapus.');
+      dialog.success({ title: 'Transaksi Dihapus', message: `Transaksi ${trx.supplier_name} sudah dihapus.` });
+      return true;
     } catch (err) {
-      setToast(err.message);
+      dialog.error({ title: 'Gagal Menghapus', message: err.message });
+      return false;
+    }
+  }
+
+  async function handleSaveImage() {
+    if (!receiptRef.current || !receipt) return;
+    setSavingImage(true);
+    try {
+      await saveReceiptImage(receiptRef.current, receipt.trx);
+      dialog.success({ title: 'Gambar Tersimpan', message: 'Gambar nota sudah diunduh ke folder Downloads.' });
+    } catch (err) {
+      console.error(err);
+      dialog.error({ title: 'Gagal Membuat Gambar', message: 'Gambar nota tidak bisa dibuat. Coba lagi atau gunakan Cetak / PDF.' });
+    } finally {
+      setSavingImage(false);
     }
   }
 
   return (
     <>
-      {toast && (
-        <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex justify-center print:hidden">
-          <div className="flex animate-slide-down items-center gap-2 rounded-full bg-slate-800 px-5 py-3 font-semibold text-white shadow-lg">
-            <CheckCircle2 className="size-5 text-emerald-400" /> {toast}
-          </div>
-        </div>
-      )}
-
       <div className="mx-auto flex min-h-dvh max-w-md flex-col print:hidden">
         <header className="sticky top-0 z-10 bg-blue-600 px-4 py-3 text-white shadow-md">
           <div className="flex items-center justify-between">
@@ -244,6 +267,7 @@ export default function App() {
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         onSelect={openTransaction}
+        onDelete={deleteTransaction}
         refreshKey={historyKey}
       />
 
@@ -267,6 +291,21 @@ export default function App() {
               </a>
             )}
             <div className="flex gap-3">
+              <button
+                onClick={() => window.print()}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 py-3 font-bold text-slate-600 hover:bg-slate-50"
+              >
+                <Printer className="size-5" /> Cetak / PDF
+              </button>
+              <button
+                onClick={handleSaveImage}
+                disabled={savingImage}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 py-3 font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+              >
+                {savingImage ? <Loader2 className="size-5 animate-spin" /> : <ImageDown className="size-5" />} Gambar
+              </button>
+            </div>
+            <div className="flex gap-3">
               {receipt?.fromHistory ? (
                 <button
                   onClick={() => deleteTransaction(receipt.trx)}
@@ -277,12 +316,6 @@ export default function App() {
                 </button>
               ) : null}
               <button
-                onClick={() => window.print()}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 py-3 font-bold text-slate-600 hover:bg-slate-50"
-              >
-                <Printer className="size-5" /> Cetak
-              </button>
-              <button
                 onClick={() => setReceipt(null)}
                 className="flex flex-[2] items-center justify-center rounded-xl bg-blue-600 py-3 font-bold text-white hover:bg-blue-700"
               >
@@ -292,7 +325,7 @@ export default function App() {
           </div>
         }
       >
-        {receipt && <Receipt trx={receipt.trx} />}
+        {receipt && <Receipt ref={receiptRef} trx={receipt.trx} />}
       </Sheet>
     </>
   );

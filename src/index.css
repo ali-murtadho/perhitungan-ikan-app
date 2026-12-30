@@ -19,11 +19,6 @@
   @apply mb-3 flex items-center gap-2 text-sm font-bold tracking-wider text-slate-500 uppercase;
 }
 
-@keyframes slide-down {
-  from { transform: translateY(-120%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
 @keyframes slide-up {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
@@ -34,8 +29,20 @@
   to { opacity: 1; }
 }
 
+@keyframes pop-in {
+  from { transform: scale(0.92); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* Bilah hitung mundur pada modal sukses (durasi = SUCCESS_AUTO_CLOSE_MS). */
+@keyframes shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
 @theme {
-  --animate-slide-down: slide-down 0.25s ease-out;
+  --animate-pop-in: pop-in 0.18s ease-out;
+  --animate-shrink: shrink 1.8s linear forwards;
   --animate-slide-up: slide-up 0.25s ease-out;
   --animate-fade-in: fade-in 0.2s ease-out;
 }
