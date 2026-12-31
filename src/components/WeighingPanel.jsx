@@ -2,6 +2,15 @@ import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Plus, Scale, X } from 'lucide-react';
 import { LIMITS, parseDecimal } from '../../shared/calc.js';
 import { formatKg } from '../lib/format.js';
+import { PhotoReader } from './PhotoReader.jsx';
+
+/** Validasi angka timbangan dari input manual maupun hasil baca foto. */
+function checkWeight(raw) {
+  const n = parseDecimal(raw);
+  if (!Number.isFinite(n) || n <= 0) return { error: 'Masukkan angka timbangan yang valid.' };
+  if (n > LIMITS.maxGrossWeight) return { error: `Maksimal ${LIMITS.maxGrossWeight} Kg per timbangan.` };
+  return { value: Math.round(n * 100) / 100 };
+}
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -20,13 +29,11 @@ export function WeighingPanel({ weights, onAdd, onRemove }) {
 
   function handleAdd(e) {
     e.preventDefault();
-    const n = parseDecimal(value);
-    if (!Number.isFinite(n) || n <= 0) {
-      setError('Masukkan angka timbangan yang valid.');
-    } else if (n > LIMITS.maxGrossWeight) {
-      setError(`Maksimal ${LIMITS.maxGrossWeight} Kg per timbangan.`);
+    const res = checkWeight(value);
+    if (res.error) {
+      setError(res.error);
     } else {
-      onAdd(Math.round(n * 100) / 100);
+      onAdd(res.value);
       setValue('');
       setError('');
     }
@@ -59,9 +66,10 @@ export function WeighingPanel({ weights, onAdd, onRemove }) {
             Kg
           </span>
         </div>
+        <PhotoReader checkWeight={checkWeight} isSuspicious={isSuspicious} onAdd={onAdd} />
         <button
           type="submit"
-          className="flex min-w-[110px] items-center justify-center gap-1 rounded-lg bg-blue-600 px-5 font-bold text-white shadow-sm hover:bg-blue-700 active:bg-blue-800"
+          className="flex min-w-[96px] items-center justify-center gap-1 rounded-lg bg-blue-600 px-5 font-bold text-white shadow-sm hover:bg-blue-700 active:bg-blue-800"
         >
           <Plus className="size-5" /> Tambah
         </button>

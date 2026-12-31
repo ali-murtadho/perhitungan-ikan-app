@@ -1,6 +1,7 @@
 import express from 'express';
 import { pool, withTransaction } from './db.js';
 import { calculateSummary, parseDecimal, LIMITS } from '../shared/calc.js';
+import { readScaleWithAi, ScaleAiError } from './scaleAi.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -178,6 +179,27 @@ api.delete('/transactions/:id', async (req, res) => {
   res.status(204).end();
 });
 
+// ---------- Baca angka timbangan dari foto (AI) ----------
+
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// Foto dikirim sebagai biner mentah (bukan JSON) sehingga batas 100kb parser JSON tidak berlaku.
+// Foto hanya ada di memori selama request; tidak disimpan dan tidak dicatat.
+api.post('/scale/read', express.raw({ type: IMAGE_TYPES, limit: '4mb' }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+    return res.status(415).json({ code: 'not_image', error: 'Kirim foto JPG, PNG, atau WebP.' });
+  }
+  try {
+    const result = await readScaleWithAi(req.body, req.get('content-type').split(';')[0]);
+    res.json(result);
+  } catch (err) {
+    if (!(err instanceof ScaleAiError)) throw err;
+    console.warn(`[scale-ai] ${err.code}: ${err.message}`);
+    const status = err.code === 'ai_quota' ? 429 : 503;
+    res.status(status).json({ code: err.code, error: 'Pembacaan AI tidak tersedia.' });
+  }
+});
+
 app.use('/api', api);
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
@@ -186,6 +208,9 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint tidak dit
 app.use((err, _req, res, _next) => {
   if (err instanceof ValidationError) {
     return res.status(err.status).json({ error: err.message });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ code: 'too_large', error: 'Ukuran data terlalu besar.' });
   }
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Format data tidak valid.' });

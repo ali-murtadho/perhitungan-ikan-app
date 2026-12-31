@@ -41,6 +41,7 @@
 }
 
 @theme {
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
   --animate-pop-in: pop-in 0.18s ease-out;
   --animate-shrink: shrink 1.8s linear forwards;
   --animate-slide-up: slide-up 0.25s ease-out;
