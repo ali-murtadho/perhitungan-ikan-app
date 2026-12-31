@@ -5,22 +5,10 @@
  * disk, database, maupun log. Catatan: pada paket gratis, Google dapat memakai
  * data yang dikirim untuk meningkatkan produknya.
  */
+import { GeminiError, generateContent } from './gemini.js';
 
-const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
-const TIMEOUT_MS = 15_000;
-
-export class ScaleAiError extends Error {
-  /** code: ai_unavailable | ai_quota | ai_error */
-  constructor(code, detail) {
-    super(detail || code);
-    this.code = code;
-  }
-}
-
-export function isScaleAiConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY);
-}
+// Nama lama tetap diekspor agar pemanggil yang ada tidak berubah.
+export { GeminiError as ScaleAiError };
 
 const PROMPT = `This photo should show the LCD screen of a digital hanging scale (seven-segment digits).
 Read the number on the screen exactly as displayed, including the decimal point and leading zeros (for example "18.60" or "0.840").
@@ -48,60 +36,19 @@ const RESPONSE_SCHEMA = {
  *                  | {ok: false, reason: 'no_display'|'unreadable'|'wrong_unit', unit?: string}>}
  */
 export async function readScaleWithAi(image, mimeType) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new ScaleAiError('ai_unavailable', 'GEMINI_API_KEY belum diatur.');
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const content = await generateContent({
+    contents: [
+      { role: 'user', parts: [{ inlineData: { mimeType, data: image.toString('base64') } }, { text: PROMPT }] },
+    ],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
+  });
 
-  let res = await callGemini(apiKey, model, image, mimeType);
-  // 503 = Gemini sedang ramai (biasanya sesaat): coba sekali lagi.
-  if (res.status === 503) {
-    await new Promise((r) => setTimeout(r, 1000));
-    res = await callGemini(apiKey, model, image, mimeType);
-  }
-
-  if (res.status === 429) throw new ScaleAiError('ai_quota', 'Kuota Gemini habis.');
-  return parseGeminiResponse(res);
-}
-
-async function callGemini(apiKey, model, image, mimeType) {
-  try {
-    return await fetch(`${API_BASE}/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ inlineData: { mimeType, data: image.toString('base64') } }, { text: PROMPT }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA,
-        },
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch (err) {
-    throw new ScaleAiError('ai_error', `Gagal menghubungi Gemini: ${err.name}`);
-  }
-}
-
-async function parseGeminiResponse(res) {
-  if (!res.ok) {
-    // Hanya status + pesan singkat dari Google; foto tidak pernah ikut dicatat.
-    const body = await res.json().catch(() => null);
-    throw new ScaleAiError('ai_error', `Gemini ${res.status}: ${body?.error?.message ?? 'unknown'}`);
-  }
-
-  const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts?.find((p) => typeof p.text === 'string')?.text;
+  const text = content.parts.find((p) => typeof p.text === 'string')?.text;
   let answer;
   try {
     answer = JSON.parse(text);
   } catch {
-    throw new ScaleAiError('ai_error', 'Jawaban Gemini tidak berformat JSON.');
+    throw new GeminiError('ai_error', 'Jawaban Gemini tidak berformat JSON.');
   }
 
   if (answer.status === 'no_display') return { ok: false, reason: 'no_display' };

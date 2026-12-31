@@ -7,12 +7,14 @@ async function request(path, options = {}) {
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new Error('Tidak dapat terhubung ke server. Periksa koneksi internet.');
+    throw Object.assign(new Error('Tidak dapat terhubung ke server. Periksa koneksi internet.'), { code: 'offline' });
   }
 
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || `Server error (${res.status}).`);
+  if (!res.ok) {
+    throw Object.assign(new Error(data?.error || `Server error (${res.status}).`), { code: data?.code });
+  }
   return data;
 }
 
@@ -23,4 +25,5 @@ export const api = {
   getTransaction: (id) => request(`/transactions/${id}`),
   createTransaction: (trx) => request('/transactions', { method: 'POST', body: trx }),
   deleteTransaction: (id) => request(`/transactions/${id}`, { method: 'DELETE' }),
+  chat: (messages) => request('/chat', { method: 'POST', body: { messages } }),
 };

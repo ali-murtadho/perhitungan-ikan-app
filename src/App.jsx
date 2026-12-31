@@ -12,6 +12,7 @@ import { SummaryCard } from './components/SummaryCard.jsx';
 import { HistorySheet } from './components/HistorySheet.jsx';
 import { Receipt } from './components/Receipt.jsx';
 import { Sheet } from './components/Sheet.jsx';
+import { AiChat } from './components/AiChat.jsx';
 import { useDialog } from './components/DialogProvider.jsx';
 
 // Draf disimpan di localStorage agar data timbangan tidak hilang
@@ -179,7 +180,8 @@ export default function App() {
           )}
         </header>
 
-        <main className="flex-1 space-y-4 p-4 pb-8">
+        {/* pb-24: ruang untuk tombol "Tanya AI" yang mengambang. */}
+        <main className="flex-1 space-y-4 p-4 pb-24">
           <section className="card">
             <h2 className="card-title">
               <Truck className="size-4" /> Data Pemasok & Harga
@@ -262,6 +264,8 @@ export default function App() {
           </div>
         </main>
       </div>
+
+      <AiChat />
 
       <HistorySheet
         open={historyOpen}

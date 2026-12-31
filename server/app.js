@@ -2,6 +2,8 @@ import express from 'express';
 import { pool, withTransaction } from './db.js';
 import { calculateSummary, parseDecimal, LIMITS } from '../shared/calc.js';
 import { readScaleWithAi, ScaleAiError } from './scaleAi.js';
+import { ChatInputError, runChat } from './chat.js';
+import { GeminiError } from './gemini.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -197,6 +199,38 @@ api.post('/scale/read', express.raw({ type: IMAGE_TYPES, limit: '4mb' }), async 
     console.warn(`[scale-ai] ${err.code}: ${err.message}`);
     const status = err.code === 'ai_quota' ? 429 : 503;
     res.status(status).json({ code: err.code, error: 'Pembacaan AI tidak tersedia.' });
+  }
+});
+
+// ---------- Chat AI (tanya data) ----------
+
+// Batas sederhana per IP karena chat bisa diakses tanpa login.
+// Disimpan di memori: pada serverless berlaku per instance, cukup untuk meredam spam.
+const CHAT_RATE = { windowMs: 60_000, max: 10 };
+const chatHits = new Map();
+
+function chatRateLimited(ip) {
+  const now = Date.now();
+  const hits = (chatHits.get(ip) ?? []).filter((t) => now - t < CHAT_RATE.windowMs);
+  hits.push(now);
+  chatHits.set(ip, hits);
+  if (chatHits.size > 5000) chatHits.clear(); // cegah memori membengkak
+  return hits.length > CHAT_RATE.max;
+}
+
+api.post('/chat', async (req, res) => {
+  const ip = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket.remoteAddress;
+  if (chatRateLimited(ip)) {
+    return res.status(429).json({ code: 'rate_limited', error: 'Terlalu banyak pertanyaan. Tunggu sebentar.' });
+  }
+  try {
+    const reply = await runChat({ messages: req.body?.messages, query: (text, params) => pool.query(text, params) });
+    res.json({ reply });
+  } catch (err) {
+    if (err instanceof ChatInputError) return res.status(400).json({ code: 'bad_input', error: err.message });
+    if (!(err instanceof GeminiError)) throw err;
+    console.warn(`[chat-ai] ${err.code}: ${err.message}`);
+    res.status(err.code === 'ai_quota' ? 429 : 503).json({ code: err.code, error: 'AI tidak tersedia.' });
   }
 });
 
