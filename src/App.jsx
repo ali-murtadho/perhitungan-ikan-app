@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Eraser, Fish, History, ImageDown, Loader2, Printer, Save, Send, Trash2, Truck } from 'lucide-react';
+import { CheckCircle2, CircleHelp, Eraser, Fish, History, ImageDown, Loader2, Printer, Save, Send, Trash2, Truck } from 'lucide-react';
 import { calculateSummary, LIMITS, parseDecimal } from '../shared/calc.js';
 import { api } from './lib/api.js';
 import { formatKg, formatRupiah } from './lib/format.js';
@@ -13,6 +13,7 @@ import { HistorySheet } from './components/HistorySheet.jsx';
 import { Receipt } from './components/Receipt.jsx';
 import { Sheet } from './components/Sheet.jsx';
 import { AiChat } from './components/AiChat.jsx';
+import { GuideSheet } from './components/GuideSheet.jsx';
 import { useDialog } from './components/DialogProvider.jsx';
 
 // Draf disimpan di localStorage agar data timbangan tidak hilang
@@ -35,6 +36,7 @@ export default function App() {
   const [saveError, setSaveError] = useState('');
 
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
   // receipt = { trx, fromHistory }
   const [receipt, setReceipt] = useState(null);
@@ -163,12 +165,23 @@ export default function App() {
             <h1 className="flex items-center gap-2 text-xl font-bold">
               <Fish className="size-6" /> Kalkulator Ikan
             </h1>
-            <button
-              onClick={() => setHistoryOpen(true)}
-              className="flex items-center gap-2 rounded-lg bg-blue-700 px-3 py-1.5 text-sm font-medium hover:bg-blue-800"
-            >
-              <History className="size-4" /> Riwayat
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setGuideOpen(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-sm font-medium hover:bg-blue-800"
+                aria-label="Panduan penggunaan"
+              >
+                <CircleHelp className="size-4" />
+                {/* Layar sempit: ikon saja agar judul + 2 tombol tetap muat satu baris. */}
+                <span className="hidden min-[400px]:inline">Panduan</span>
+              </button>
+              <button
+                onClick={() => setHistoryOpen(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-sm font-medium hover:bg-blue-800"
+              >
+                <History className="size-4" /> Riwayat
+              </button>
+            </div>
           </div>
           {summary.count > 0 && (
             <div className="mt-1 flex justify-between text-sm text-blue-100 tabular-nums">
@@ -266,6 +279,7 @@ export default function App() {
       </div>
 
       <AiChat />
+      <GuideSheet open={guideOpen} onClose={() => setGuideOpen(false)} />
 
       <HistorySheet
         open={historyOpen}
